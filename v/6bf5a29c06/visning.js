@@ -41,14 +41,15 @@ if (spor.les().sover) {      // siden ble lagt til side mens den var skjult: ikk
   await new Promise(ok => { const f = () => { if (document.visibilityState === 'visible') { document.removeEventListener('visibilitychange', f); ok(); } }; document.addEventListener('visibilitychange', f); f(); });
   spor.sett({ sover: 0 }); }
 const lett = spor.les().lett || 0;
-var lukket = false, tungNaa = true, stedNaa = 'lastingen'; const puls = () => spor.sett({ tung: tungNaa && !lukket && document.visibilityState === 'visible' ? Date.now() : 0, sted: stedNaa });
+var lukket = false, tungNaa = true, stedNaa = 'lastingen'; const hendt = [], husk = hva => { hendt.push(hva); if (hendt.length > 6) hendt.shift(); spor.sett({ hendt }); };      // det siste som skjedde, så et stopp kan forklares: simulatoren krasjer aldri
+let hvor = null; const foerHendt = spor.les().hendt || []; const puls = () => spor.sett({ tung: tungNaa && !lukket && document.visibilityState === 'visible' ? Date.now() : 0, sted: stedNaa, ...(hvor && { sted4: hvor() }) });
 const stoppSted = spor.les().sted; puls(); const pulsen = setInterval(puls, 2000);
 document.addEventListener('visibilitychange', puls); addEventListener('pagehide', () => { lukket = true; puls(); }); addEventListener('pageshow', () => { lukket = false; puls(); });
 // TELEFONEN HAR ET TAK VI IKKE KAN MÅLE: Safari stopper siden når grafikkminnet blir for stort, og simulatoren gjør det ikke. Utgaven som
 // aldri krasjet på eierens iPhone 16 Pro (24. desember 2026 kl. 12:51), ba om 252 MB medregnet lerretet; to senere ba om rundt 400 for å bli
 // skarpere, og krasjet. Prøven prover/gpuminne.js feiler over 250. Lerretet har samme størrelse hele tiden: å bytte den koster et ekstra sett.
 // flate: rundbildenes sidelengde, dybde: kanttestens, bland: hvor mange som blandes, inne: hvor mange som holdes i minnet
-const BUD = MOBIL ? [{ flate: 1024, dybde: 384, bland: 3, inne: 3, skala: 1.7, gaa: 1.7, stor: 512, liten: 256, speil: 256 }, { flate: 768, dybde: 256, bland: 1, inne: 2, skala: 1.25, stor: 256, speil: 128 }, { flate: 512, dybde: 256, bland: 1, inne: 1, skala: 1, stor: 256, speil: 96 }][lett]
+const BUD = MOBIL ? [{ flate: 1024, dybde: 384, bland: 3, inne: 3, skala: 2, gaa: 2, stor: 512, liten: 256, speil: 256 }, { flate: 768, dybde: 256, bland: 1, inne: 2, skala: 1.25, stor: 256, speil: 128 }, { flate: 512, dybde: 256, bland: 1, inne: 1, skala: 1, stor: 256, speil: 96 }][lett]
   : [{ flate: (navigator.deviceMemory ?? 8) >= 8 ? 2048 : 1536, dybde: 768, bland: 3, inne: 4, skala: 2, stor: 1024, speil: 512 }, { flate: 1024, dybde: 512, bland: 2, inne: 3, skala: 1.25, stor: 512, speil: 256 }, { flate: 0, skala: 1, stor: 512, speil: 256 }][lett];
 
 // ---------- henting
@@ -166,6 +167,10 @@ void main(){ uSyn=vP-cameraPosition; vec2 dx=dFdx(vU),dy=dFdy(vU); vec3 a=vG; ve
 const tegner = new THREE.WebGLRenderer({ canvas: $('v'), antialias: true, powerPreference: 'high-performance' });
 tegner.toneMapping = THREE.NoToneMapping; tegner.outputColorSpace = THREE.LinearSRGBColorSpace;
 let skala = Math.min(devicePixelRatio, BUD.skala); tegner.setPixelRatio(skala);
+// Telefonen får rundbildene og dybden rundt hvert punkt ferdige (steg 13 og 14): bildene i ASTC, som skjermkortet leser direkte i 2048 per
+// side for 8 MB, og dybden regnet på forhånd. Til 24. desember 2026 pakket den ut JPEG i 1024 (33 MB), laget forminskede utgaver og tegnet
+// scenen seks ganger for dybden, midt mens man gikk. På terrassen står punktene tettest, og der krasjet eierens iPhone 16 Pro.
+const astc = MOBIL && lett < 2 && !/[?&]uten/.test(location.search) && tegner.getContext().getExtension('WEBGL_compressed_texture_astc'); let ferdige = false;      // ferdige: modell.json sier at filene finnes
 const scene = new THREE.Scene(), kam = new THREE.PerspectiveCamera(70, 1, .05, 12000); kam.up.set(0, 0, 1);
 const speilOgGlass = [];
 const mat = (extra = {}) => new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: VS, fragmentShader: FS, uniforms: { ...U, uLo: { value: null }, uHi: { value: null } }, side: THREE.DoubleSide, ...extra });
@@ -222,19 +227,22 @@ async function forhandsvis(info) {
     const id = location.hash.slice(1) in ROM ? location.hash.slice(1) : 'stue', R = ROM[id];
     const [av, r] = (info.rund || []).map(q => [Math.hypot(q.p[0] - R[1][0], q.p[1] - R[1][1], gulvAv(q) - R[1][2]), q]).sort((a, b) => a[0] - b[0])[0] || [];
     if (!r || av > .2) return;
+    if (ferdige) { const d = await gunzip(await blob(punktfil(r, 'p_'))); if (forhand.ferdig) return; const p = lagPlass(1024); base(p, 1); await leggAstc(p, d, [[1024, 1], [512, 2], [256, 3]], true); p.eier = { av: 0, vil: true }; plasser.push(p); forhand.plass = p; return visForhand(r, p.t, R); }
     const im = await pakkUt(await blob(bildefil(r)), BUD.flate);
     if (forhand.ferdig) { im.forEach(b => b.close()); return; }
-    const t = new THREE.CubeTexture(im), p = r.p, e = [R[2][0] - p[0], R[2][1] - p[1], R[2][2] - p[2]];
-    Object.assign(t, { colorSpace: THREE.NoColorSpace, flipY: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, needsUpdate: true });
-    Object.assign(forhand, { t, p, fil: r.fil }); st.gir = Math.atan2(e[1], e[0]); st.nikk = Math.atan2(e[2], Math.hypot(e[0], e[1])); storrelse(); $('last').classList.add('liten');
-    const tegn = () => { if (forhand.ferdig || !forhand.t) return; requestAnimationFrame(tegn); kam.position.set(...p); const cn = Math.cos(st.nikk); kam.lookAt(p[0] + Math.cos(st.gir) * cn, p[1] + Math.sin(st.gir) * cn, p[2] + Math.sin(st.nikk)); const u = U.uP0.value; U.uP0.value = t; tegner.render(rundScene, kam); U.uP0.value = u; };
-    tegn();
+    const t = new THREE.CubeTexture(im); Object.assign(t, { colorSpace: THREE.NoColorSpace, flipY: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, needsUpdate: true }); visForhand(r, t, R);
   } catch (e) { console.warn('forhåndsvisning', e); }
 }
-function slippForhand() { if (!forhand.t) return; forhand.t.dispose(); if (!forhand.gitt) for (const b of forhand.t.image) b.close?.(); forhand.t = null; }
+function visForhand(r, t, R) {
+    const p = r.p, e = [R[2][0] - p[0], R[2][1] - p[1], R[2][2] - p[2]]; Object.assign(forhand, { t, p, fil: r.fil }); st.gir = Math.atan2(e[1], e[0]); st.nikk = Math.atan2(e[2], Math.hypot(e[0], e[1])); storrelse(); $('last').classList.add('liten');
+    const tegn = () => { if (forhand.ferdig || !forhand.t) return; requestAnimationFrame(tegn); kam.position.set(...p); const cn = Math.cos(st.nikk); kam.lookAt(p[0] + Math.cos(st.gir) * cn, p[1] + Math.sin(st.gir) * cn, p[2] + Math.sin(st.nikk)); const u = U.uP0.value; U.uP0.value = t; tegner.render(rundScene, kam); U.uP0.value = u; };
+    tegn();
+}
+function slippForhand() { if (!forhand.t) return; if (forhand.plass) { forhand.t = null; return; } forhand.t.dispose(); if (!forhand.gitt) for (const b of forhand.t.image) b.close?.(); forhand.t = null; }
 
 async function start() {
   const info = JSON.parse(new TextDecoder().decode(await hent('modell.json')));
+  ferdige = astc && self.DecompressionStream && info.ferdige || false; if (ferdige) { BUD.dybde = info.ferdige.dybde; BUD.inne = lett ? 2 : 5; }
   // forhåndsbildet får linja for seg selv: startet modellen og teksturene samtidig, kom det først etter 9 s på 9 Mbit
   if (BUD.flate) await Promise.race([forhandsvis(info), new Promise(r => setTimeout(r, 10000))]);
   nav = info.nav; nav.m = new Map(nav.k.map(([k, ...h]) => [k, h])); nav.e = new Map(nav.k.map(([k], i) => [k, nav.o?.[i]]));
@@ -250,7 +258,8 @@ async function start() {
   const mt = new THREE.DataTexture(m, 4, info.mat.length, THREE.RGBAFormat, THREE.FloatType); mt.needsUpdate = true; U.uMat.value = mt;
   const snitt = f => { const t = new THREE.DataArrayTexture(new Uint8Array(f.flatMap(c => [...c, 255])), 1, 1, f.length); t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; return t; };
   if (senere) { U.uA.value = snitt(info.snitt.stor); U.uB.value = snitt(info.snitt.smaa); }
-  const teksturer = async () => { for (const [k, f, n] of [['uA', info.stor, BUD.stor], ['uB', info.smaa, BUD.liten ?? Math.min(512, BUD.stor)]]) { const t = await lagStabel(f, n); U[k].value?.dispose(); U[k].value = t; uren = 3; } };      // etter hverandre, så de to ikke ligger pakket ut samtidig
+  const teksturer = async () => { if (ferdige) { for (const [k, navn, n, lag] of [['uA', 'o_stor.bin', ferdige.stor, info.stor.length], ['uB', 'o_smaa.bin', ferdige.smaa, info.smaa.length]]) { const t = await stabelAstc(navn, n, lag); U[k].value?.dispose(); U[k].value = t; uren = 3; } return; }
+    for (const [k, f, n] of [['uA', info.stor, BUD.stor], ['uB', info.smaa, BUD.liten ?? Math.min(512, BUD.stor)]]) { const t = await lagStabel(f, n); U[k].value?.dispose(); U[k].value = t; uren = 3; } };      // etter hverandre, så de to ikke ligger pakket ut samtidig
   const sky = await bilde('himmel.jpg'), forst = Promise.all(foerst.map(hentGruppe)); if (!senere) await teksturer(); await forst;
   $('ltekst').textContent = 'Setter opp rommene'; await new Promise(r => setTimeout(r, 30));
   const ht = new THREE.Texture(sky); Object.assign(ht, { colorSpace: THREE.SRGBColorSpace, wrapS: THREE.RepeatWrapping, flipY: false, needsUpdate: true, generateMipmaps: false, minFilter: THREE.LinearFilter });
@@ -258,11 +267,11 @@ async function start() {
     vertexShader: 'out vec3 d; void main(){ d=position; gl_Position=projectionMatrix*viewMatrix*vec4(position+cameraPosition,1.); }',
     fragmentShader: `precision highp float; in vec3 d; uniform sampler2D uH; out vec4 farge; ${FELLES} void main(){ vec3 e=normalize(d); float v=acos(clamp(e.z,0.,1.))/1.5707963; vec3 c=textureGrad(uH,vec2(atan(e.y,e.x)/6.2831853,clamp(v,.002,.985)),vec2(.0004),vec2(.0004)).rgb*52.; c=mix(c,vec3(11.,11.6,12.4),smoothstep(.9,1.,v)); uSyn=vec3(6e4); farge=ut(c,1.,1.); if(uRaa<.5){ vec4 rb=rundbilde(cameraPosition+e*5000.,e,1.); farge.rgb=mix(rb.rgb,farge.rgb,rb.a); } }` }));
   h.frustumCulled = false; h.renderOrder = -1; scene.add(h);
-  if (info.syn) { syn.gaa = new Utvalg(h); syn.dybde = new Utvalg(h); syn.gaa.utvid(); syn.dybde.utvid(); if (!syn.lop) hentLister(); }
+  if (info.syn) { syn.gaa = new Utvalg(h); syn.gaa.utvid(); if (!ferdige) { syn.dybde = new Utvalg(h); syn.dybde.utvid(); } if (!syn.lop) hentLister(); }
   if (BUD.flate) for (const r of info.rund || []) rund.push({ ...r, st: 0 });
   lagRinger(); byggRom(); storrelse(); const blikk = forhand.t && [st.gir, st.nikk]; forhand.ferdig = true;
   await liste([p0[0], p0[1], p0[2] + OYE]); hopp(id0); if (blikk) [st.gir, st.nikk] = blikk; st.startet = true;
-  const sted = spor.les().sted3; if (sted && Date.now() - sted[5] < 36e5 && N.hoy(sted[0], sted[1], sted[2]) !== null) { st.p = sted.slice(0, 3); st.z = st.p[2]; st.oy = N.oye(...st.p); [st.gir, st.nikk] = sted.slice(3, 5); settRom(romVed(st.p), true); } spor.sett({ sted3: null });      // tilbake etter at grafikken ble sluppet: der man sto
+  const s4 = spor.les(), sted = s4.sted3 || ((s4.stopp || []).some(x => Date.now() - x < 20000) && !location.hash && s4.sted4) || null; hvor = () => [...st.p, st.gir, st.nikk, Date.now()]; if (sted && Date.now() - sted[5] < 36e5 && N.hoy(sted[0], sted[1], sted[2]) !== null) { st.p = sted.slice(0, 3); st.z = st.p[2]; st.oy = N.oye(...st.p); [st.gir, st.nikk] = sted.slice(3, 5); settRom(romVed(st.p), true); } spor.sett({ sted3: null });      // tilbake etter at grafikken ble sluppet: der man sto
   $('last').style.opacity = 0; setTimeout(() => $('last').remove(), 600); document.body.classList.add('klar'); $('tips').style.opacity = 1; bomTid = setTimeout(() => { $('tips').style.opacity = 0; }, 7000);
   requestAnimationFrame(loop);
   try { for (let teks = !senere;;) {      // resten i bakgrunnen: det man er på vei til først, så teksturene, så resten; til slutt rundbildene
@@ -286,7 +295,7 @@ async function pakkUtDel(bin, d) {
   for (let i = 0; i < d.nv; i++) { if (i % 200000 === 199999) await pust(); const a = i * 10; pos.set(s.subarray(a, a + 4), i * 4); nf.set(V.subarray(i * 20 + 8, i * 20 + 12), i * 4); uv[i * 2] = s[a + 6]; uv[i * 2 + 1] = s[a + 7]; ly[i * 2] = s[a + 8]; ly[i * 2 + 1] = V[i * 20 + 18]; }
   return { pos, nf, uv, ly, ix: new Uint32Array(ix.buffer) };
 }
-function hentGruppe(g) { return g.lofte ||= (async () => {
+function hentGruppe(g) { return g.lofte ||= (async () => { husk('g ' + g.navn);
   try {
     const igjen = async (f, n) => { try { return await hent(f); } catch (e) { if (!n) throw e; await new Promise(ok => setTimeout(ok, 1500)); return igjen(f, n - 1); } }, del = await Promise.all(g.fil.map(f => igjen(f, 3))); let bin = del[0]; if (del.length > 1) { bin = new Uint8Array(g.bytes); let o = 0; for (const x of del) { bin.set(x, o); o += x.length; } }
     for (const d of g.deler) {
@@ -298,7 +307,7 @@ function hentGruppe(g) { return g.lofte ||= (async () => {
       if (!MOBIL) { const idx = new THREE.BufferAttribute(ix, 1);      // hele scenen tegnes bare på datamaskin, i ro
         for (const [id, a, n, x, y, z, r] of d.r) { const e = new THREE.BufferGeometry(); for (const k in at) e.setAttribute(k, at[k]); e.setIndex(idx); e.setDrawRange(a, n); e.boundingSphere = new THREE.Sphere(new THREE.Vector3(x, y, z), r);
           const o = new THREE.Mesh(e, id === 200 ? G : A); o.matrixAutoUpdate = false; if (id >= 200) speilOgGlass.push(o); if (id === 200) o.renderOrder = 5; scene.add(o); } }
-      if (syn.gaa) await iKo(() => { syn.gaa.utvid(); syn.dybde.utvid(); uren = 3; });
+      if (syn.gaa) await iKo(() => { syn.gaa.utvid(); syn.dybde?.utvid(); uren = 3; });
     }
     g.klar = true;
   } catch (e) { g.feil = true; console.warn('gruppe ' + g.navn, e); if (!st.startet) throw e; } })(); }
@@ -318,6 +327,7 @@ function rundskue(rom) {
   if (env[rom]) { U.uEnv.value = env[rom]; speilBrukt.set(rom, performance.now()); return; } if (env['v' + rom]) return; env['v' + rom] = true;
   // bare de siste rommenes speilinger holdes i minnet (en per rom ble 34 MB på telefon etter en runde)
   for (let ferdige; (ferdige = [...speilBrukt].filter(([g]) => env[g] && g !== rom)).length && speilBrukt.size >= (MOBIL ? 3 : 4);) { const [g] = ferdige.sort((a, b) => a[1] - b[1])[0]; speilBrukt.delete(g); if (U.uEnv.value === env[g]) U.uEnv.value = null; env['rt' + g]?.dispose(); delete env[g]; delete env['rt' + g]; delete env['v' + g]; }
+  if (ferdige) { speilBrukt.set(rom, performance.now()); speilFerdig(rom, ferdige.speil[rom]); return; }
   const rt = new THREE.WebGLCubeRenderTarget(rom in SPEIL ? BUD.speil : Math.min(192, BUD.speil), { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }); env['rt' + rom] = rt; speilBrukt.set(rom, performance.now());
   const R = ROM[rom], cc = rundkamera(.05, rt, SPEIL[rom] || [R[1][0], R[1][1], R[1][2] + 1.5]); let ev, eu, uk;
   const L = [0, 1, 2, 3, 4, 5].map(i => () => { flateJobb(rt, cc, i, () => { ev = U.uEv.value; eu = U.uEvUte.value; uk = U.uEnv.value; U.uEnv.value = null; U.uEv.value = R[3]; U.uEvUte.value = rom === 'terrasse' ? R[3] : UTE_FRA_INNE; U.uRaa.value = 1; for (const o of speilOgGlass) o.visible = false; },
@@ -332,7 +342,9 @@ let pakkKo = Promise.resolve();      // én om gangen: tråden har ett svar-hån
 // bildene mens man gikk på 30 Mbit, og den grovere modellen syntes til det var tonet inn
 const lagret = new Map(); function blob(fil) { let l = lagret.get(fil); if (!l) { l = fetch(fil).then(r => { if (!r.ok) throw new Error(fil + ' ' + r.status); return r.blob(); }); l.catch(() => lagret.delete(fil)); lagret.set(fil, l); } return l; }
 async function forhent() { for (;;) { const v = rund.filter(r => r.st !== 3 && !lagret.has(bildefil(r))).sort((a, b) => a.av - b.av)[0]; if (!v) return; try { await blob(bildefil(v)); } catch { await new Promise(ok => setTimeout(ok, 3000)); } } }
-const bildefil = r => r.fil.replace('r_', BUD.flate <= 1024 ? 'm_' : 'h_').replace('.jpg', '.bin');      // m_: 1024 per side, h_: 2048
+const punktfil = (r, k) => r.fil.replace('r_', k).replace('.jpg', '.bin');
+const gunzip = async b => new Uint8Array(await new Response(b.stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+const bildefil = r => ferdige ? punktfil(r, 'p_') : r.fil.replace('r_', BUD.flate <= 1024 ? 'm_' : 'h_').replace('.jpg', '.bin');      // m_: 1024 per side, h_: 2048
 const pakkUt = (url, fl) => (pakkKo = pakkKo.then(() => pakkUt1(url, fl), () => pakkUt1(url, fl)));
 function pakkUt1(url, fl) {       // bildet pakkes ut i en egen tråd når nettleseren tillater det
   const her = async () => { const blob = url instanceof Blob ? url : await (await fetch(url)).blob(); if (url instanceof Blob || url.endsWith('.bin')) return Promise.all((await biter(blob)).map(b => createImageBitmap(b))); const b = await createImageBitmap(blob), n = b.width / 3, f = Math.min(fl, n), im = []; for (let i = 0; i < 6; i++) im.push(await createImageBitmap(b, i % 3 * n, Math.floor(i / 3) * n, n, n, f < n ? { resizeWidth: f, resizeHeight: f, resizeQuality: 'high' } : {})); b.close(); return im; };
@@ -352,16 +364,59 @@ let raaDybde = null; const NAER = new THREE.ShaderMaterial({ glslVersion: THREE.
     farge=vec4(t,64.*floor(clamp(log2(max((t-m)/.05,1.))*5.,0.,31.))+floor(f*63.+.5),0.,1.); }` });
 const naerScene = new THREE.Scene(); { const o = new THREE.Mesh(new THREE.BoxGeometry(20, 20, 20), NAER); o.frustumCulled = false; naerScene.add(o); }
 function lagPlass(fl) {          // en fast plass i skjermkortets minne, som brukes om igjen
-  const gl = tegner.getContext(), tex = gl.createTexture(), t = new THREE.CubeTexture(), C = gl.TEXTURE_CUBE_MAP; tegner.state.bindTexture(C, tex);
-  gl.texStorage2D(C, Math.floor(Math.log2(fl)) + 1, gl.RGBA8, fl, fl); for (const [k, v] of [['MIN_FILTER', 'LINEAR_MIPMAP_LINEAR'], ['MAG_FILTER', 'LINEAR'], ['WRAP_S', 'CLAMP_TO_EDGE'], ['WRAP_T', 'CLAMP_TO_EDGE']]) gl.texParameteri(C, gl['TEXTURE_' + k], gl[v]);
-  const e = tegner.properties.get(t); e.__webglTexture = tex; e.__webglInit = true;
-  return { fl, t, tex, rt: new THREE.WebGLCubeRenderTarget(BUD.dybde, { type: THREE.HalfFloatType, format: THREE.RGFormat, depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }), eier: null };
+  const gl = tegner.getContext(), C = gl.TEXTURE_CUBE_MAP, lag = (P, f) => { const tex = gl.createTexture(), t = new THREE.CubeTexture(); tegner.state.bindTexture(C, tex); f(); for (const [k, v] of P) gl.texParameteri(C, gl['TEXTURE_' + k], typeof v === 'string' ? gl[v] : v);
+    const e = tegner.properties.get(t); e.__webglTexture = tex; e.__webglInit = true; return { t, tex }; }, K = [['WRAP_S', 'CLAMP_TO_EDGE'], ['WRAP_T', 'CLAMP_TO_EDGE'], ['MAG_FILTER', 'LINEAR'], ['MIN_FILTER', 'LINEAR_MIPMAP_LINEAR']];
+  if (ferdige) { const a = lag([...K, ['BASE_LEVEL', 1], ['MAX_LEVEL', 3]], () => gl.texStorage2D(C, 4, astc.COMPRESSED_RGBA_ASTC_8x8_KHR, 2048, 2048)), n = BUD.dybde, d = lag([['WRAP_S', 'CLAMP_TO_EDGE'], ['WRAP_T', 'CLAMP_TO_EDGE'], ['MAG_FILTER', 'NEAREST'], ['MIN_FILTER', 'NEAREST']], () => gl.texStorage2D(C, 1, gl.RG16F, n, n));
+    return { fl, ...a, dt: d.t, dtex: d.tex, eier: null }; }
+  const rt = new THREE.WebGLCubeRenderTarget(BUD.dybde, { type: THREE.HalfFloatType, format: THREE.RGFormat, depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
+  return { fl, ...lag(K, () => gl.texStorage2D(C, Math.floor(Math.log2(fl)) + 1, gl.RGBA8, fl, fl)), rt, dt: rt.texture, eier: null };
+}
+const iJobb = f => new Promise(ok => jobber.push(() => { f(); ok(); }));
+// Fargene i ferdig komprimerte sider, én om gangen. nivaa: [bredde, nivå] i den rekkefølgen fila har dem
+async function leggAstc(p, d, nivaa, naa, gyldig = () => true) {
+  const gl = tegner.getContext(), C = gl.TEXTURE_CUBE_MAP, L = []; let o = 0, bunke = [], tyngde = 0;
+  for (const [n, k] of nivaa) for (let i = 0; i < 6; i++) { const b = (n / 8) ** 2 * 16; L.push([n, k, i, d.subarray(o, o += b)]); }
+  const legg = B => { if (!gyldig()) return; tegner.state.bindTexture(C, p.tex); for (const [n, k, i, s] of B) gl.compressedTexSubImage2D(gl.TEXTURE_CUBE_MAP_POSITIVE_X + i, k, 0, 0, n, n, astc.COMPRESSED_RGBA_ASTC_8x8_KHR, s); };
+  if (naa) return legg(L);
+  for (const x of L) { bunke.push(x); tyngde += x[3].length; if (tyngde > 6e5) { const B = bunke; bunke = []; tyngde = 0; await iJobb(() => legg(B)); } } if (bunke.length) await iJobb(() => legg(bunke));      // rundt en halv MB per bilde på skjermen
+}
+const base = (p, k) => { const gl = tegner.getContext(); tegner.state.bindTexture(gl.TEXTURE_CUBE_MAP, p.tex); gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_BASE_LEVEL, k); };
+async function stabelAstc(fil, n, lag) {      // overflatene i ett: lag for lag, alle nivåer
+  const d = await gunzip(new Blob([await hent(fil)])), gl = tegner.getContext(), C = gl.TEXTURE_2D_ARRAY, tex = gl.createTexture(), t = new THREE.DataArrayTexture(null, n, n, lag), F = astc.COMPRESSED_SRGB8_ALPHA8_ASTC_6x6_KHR, m = Math.floor(Math.log2(n)) + 1;
+  await iKo(() => { tegner.state.bindTexture(C, tex); gl.texStorage3D(C, m, F, n, n, lag); for (const [k, v] of [['MIN_FILTER', 'LINEAR_MIPMAP_LINEAR'], ['MAG_FILTER', 'LINEAR'], ['WRAP_S', 'REPEAT'], ['WRAP_T', 'REPEAT']]) gl.texParameteri(C, gl['TEXTURE_' + k], gl[v]);
+    const a = gl.getExtension('EXT_texture_filter_anisotropic'); if (a) gl.texParameterf(C, a.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(a.MAX_TEXTURE_MAX_ANISOTROPY_EXT))); });
+  let o = 0; for (let i = 0; i < lag; i++) await iKo(() => { tegner.state.bindTexture(C, tex); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); for (let k = 0; k < m; k++) { const s = Math.max(1, n >> k), b = Math.ceil(s / 6) ** 2 * 16; gl.compressedTexSubImage3D(C, k, 0, 0, i, s, s, 1, F, d.subarray(o, o += b)); } });
+  const e = tegner.properties.get(t); e.__webglTexture = tex; e.__webglInit = true; return t;
+}
+async function speilFerdig(rom, n) {      // speilingene i et rom, regnet på forhånd (steg 14)
+  husk('s ' + rom);
+  try { const h = new Uint16Array((await gunzip(await blob(`e_${rom}.bin`))).buffer), gl = tegner.getContext(), C = gl.TEXTURE_CUBE_MAP, s = n * n * 4, tex = gl.createTexture(), t = new THREE.CubeTexture();
+    await iJobb(() => { tegner.state.bindTexture(C, tex); gl.texStorage2D(C, Math.floor(Math.log2(n)) + 1, gl.RGBA16F, n, n); for (const [k, v] of [['MIN_FILTER', 'LINEAR_MIPMAP_LINEAR'], ['MAG_FILTER', 'LINEAR'], ['WRAP_S', 'CLAMP_TO_EDGE'], ['WRAP_T', 'CLAMP_TO_EDGE']]) gl.texParameteri(C, gl['TEXTURE_' + k], gl[v]);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); for (let i = 0; i < 6; i++) gl.texSubImage2D(gl.TEXTURE_CUBE_MAP_POSITIVE_X + i, 0, 0, 0, n, n, gl.RGBA, gl.HALF_FLOAT, h.subarray(i * s, (i + 1) * s)); gl.generateMipmap(C); });
+    const e = tegner.properties.get(t); e.__webglTexture = tex; e.__webglInit = true; env['rt' + rom] = { dispose() { gl.deleteTexture(tex); tegner.state.unbindTexture(); } }; env[rom] = t; if (st.rom === rom) U.uEnv.value = t; uren = 3;
+  } catch (e) { console.warn('speiling ' + rom, e); }
+}
+async function hentFerdig(r) {   // rundbildet og dybden rundt det, ferdig regnet: tre filer, ingen utpakking og ingen tegning
+  r.st = 1; henter++; husk('b ' + r.fil.slice(2, -4));
+  try {
+    const gl = tegner.getContext(), C = gl.TEXTURE_CUBE_MAP, for_ = forhand.plass && forhand.fil === r.fil, [y, d] = await Promise.all([blob(punktfil(r, 'y_')).then(gunzip), for_ ? null : blob(punktfil(r, 'p_')).then(gunzip)]); let p;
+    await iJobb(() => { p = for_ ? forhand.plass : finnPlass(r); if (for_) forhand.fil = null; p.eier = r; if (!for_) base(p, 1); for (const k of ['uD0', 'uD1', 'uD2']) if (U[k].value === p.dt) U[k].value = null; }); r.fin = 0;
+    if (d) await leggAstc(p, d, [[1024, 1], [512, 2], [256, 3]]);
+    const n = BUD.dybde, H = new Uint16Array(y.buffer), s = n * n * 2; for (let a = 0; a < 6; a += 2) await iJobb(() => { tegner.state.bindTexture(C, p.dtex); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); for (const i of [a, a + 1]) gl.texSubImage2D(gl.TEXTURE_CUBE_MAP_POSITIVE_X + i, 0, 0, 0, n, n, gl.RG, gl.HALF_FLOAT, H.subarray(i * s, (i + 1) * s)); });
+    r.plass = p; r.tid = performance.now(); r.st = 2; uren = 3; henter--;
+  } catch (e) { r.st = 3; henter--; console.error(e); }
+}
+let finer = false; async function gjorFin(r) {      // 2048 per side legges på det som alt vises
+  finer = true; const p = r.plass; r.fin = 1; husk('f ' + r.fil.slice(2, -4));
+  try { const f = await fetch(punktfil(r, 'q_')); if (!f.ok) throw new Error('q_ ' + f.status); const d = await gunzip(await f.blob()), g = () => p.eier === r && r.st === 2; if (g()) { await leggAstc(p, d, [[2048, 0]], false, g); await iJobb(() => { if (g()) { base(p, 0); r.fin = 2; uren = Math.max(uren, 2); } }); } }
+  catch (e) { r.fin = 3; console.warn('skarpt bilde', e); } finally { if (r.fin === 1) r.fin = 0; finer = false; }
 }
 function finnPlass(ny) {
   if (plasser.length < BUD.inne) { const p = lagPlass(ny.fl); plasser.push(p); p.eier = ny; return p; }
   const p = plasser.reduce((a, b) => (b.eier.vil ? 0 : 100) + b.eier.av > (a.eier.vil ? 0 : 100) + a.eier.av ? b : a); p.eier.st = 0; p.eier.plass = null; p.eier = ny; return p;
 }
 async function hentRund(r) {
+  if (ferdige) return hentFerdig(r);
   r.st = 1; henter++;
   try {
     // det første rundbildet er ofte det forhåndsvisningen alt har pakket ut: bruk de samme bildene, så det ikke hentes og ligger i minnet to ganger
@@ -375,7 +430,7 @@ async function hentRund(r) {
     await liste(r.p, 0);
     jobber.push(() => { tegner.state.bindTexture(gl.TEXTURE_CUBE_MAP, p.tex); gl.generateMipmap(gl.TEXTURE_CUBE_MAP); raaDybde ||= new THREE.WebGLCubeRenderTarget(BUD.dybde, { type: THREE.HalfFloatType, format: THREE.RedFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }); cc = rundkamera(.03, raaDybde, r.p); });
     for (let i = 0; i < 6; i++) jobber.push(() => flateJobb(raaDybde, cc, i, () => { U.uRaa.value = 2; for (const o of speilOgGlass) if (o.renderOrder === 5) o.visible = false; }, () => { for (const o of speilOgGlass) o.visible = !o.userData.tom; }));
-    for (let i = 0; i < 6; i++) jobber.push(() => { const bak = tegner.getRenderTarget(); for (const k of ['uD0', 'uD1', 'uD2']) if (U[k].value === p.rt.texture) U[k].value = null; NAER.uniforms.uD.value = raaDybde.texture; tegner.setRenderTarget(p.rt, i); tegner.render(naerScene, cc.children[i]); tegner.setRenderTarget(bak); });
+    for (let i = 0; i < 6; i++) jobber.push(() => { const bak = tegner.getRenderTarget(); for (const k of ['uD0', 'uD1', 'uD2']) if (U[k].value === p.dt) U[k].value = null; NAER.uniforms.uD.value = raaDybde.texture; tegner.setRenderTarget(p.rt, i); tegner.render(naerScene, cc.children[i]); tegner.setRenderTarget(bak); });
     jobber.push(() => { r.plass = p; r.tid = performance.now(); r.st = 2; uren = 3; henter--; });
   } catch (e) { r.st = 3; henter--; console.error(e); }
 }
@@ -442,11 +497,12 @@ function velgRund(t) {
   if (st.framme === undefined || t - rolig > 300 && !dra && Math.cos(st.gir - st.framme) < .6) st.framme = st.gir;      // står man stille, gjøres det klart dit man ser: et trykk framover skal ikke vente på bildet
   const fram = r => Math.hypot(r.p[0] - f[0], r.p[1] - f[1], 2 * (gulvAv(r) - f[2])), vil = [...new Set([...n.slice(0, 2), ...[...rund].sort((a, b) => fram(a) - fram(b)).slice(0, BUD.inne)])].slice(0, BUD.inne);
   for (const r of rund) r.vil = vil.includes(r); if (!henter) { const v = vil.find(r => r.st === 0); if (v) hentRund(v); }
+  if (ferdige && !finer) { const q = vil.slice(0, 4).find(r => r.st === 2 && !r.fin); if (q) gjorFin(q); }
   if (SKARP.paa && st.sti.length && !st.glir) { const e = st.sti.at(-1), r = rund.reduce((a, b) => Math.hypot(b.p[0] - e[0], b.p[1] - e[1], 2 * (gulvAv(b) - e[2])) < Math.hypot(a.p[0] - e[0], a.p[1] - e[1], 2 * (gulvAv(a) - e[2])) ? b : a); if (Math.hypot(r.p[0] - e[0], r.p[1] - e[1]) < .5) skarpBlob(r).catch(() => {}); }
   const g = Math.min(5, n[BUD.bland] ? n[BUD.bland].av : 5); let ferdig = true, m = 0;       // vekta er null idet et annet blir nærmere
   U.uPw.value.set(0, 0, 0); U.uPk.value.set(0, 0, 0); U.uPn.value = 0;
   for (const r of n.slice(0, BUD.bland)) { if (r.st !== 2 || r.av >= g) continue; const f = Math.min(1, Math.max(0, (t - r.tid) / 500)); if (f < 1) ferdig = false;
-    U['uP' + m].value = r.plass.t; U['uD' + m].value = r.plass.rt.texture; U['uS' + m].value.set(...r.p);
+    U['uP' + m].value = r.plass.t; U['uD' + m].value = r.plass.dt; U['uS' + m].value.set(...r.p);
     const T = r.tone ||= toneAv(romVed([r.p[0], r.p[1], gulvAv(r)])); U.uFv.value[m].set(st.naa[2] / T[2], st.naa[3] / T[3], st.naa[4] / T[4]); U.uFe.value[m].set(st.naa[0] - T[0], st.naa[1] - T[1]);
     U.uPw.value.setComponent(m, f * ((g - r.av) / (g * (r.av + .02))) ** 2 + 1e-4); U.uPk.value.setComponent(m, f * Math.min(1, (g - r.av) / (.2 * g)));
     if (r === n[0]) U.uPn.value = Math.min(1, Math.max(0, 1.2 - r.av / .03)); m++; }
@@ -549,7 +605,7 @@ function tur(t, dt) {
 }
 
 if (!lett && (spor.les().stopp || []).some(x => Date.now() - x < 20000)) {      // ett stopp: si hvor, så det kan meldes videre
-  const d = document.createElement('div'); d.id = 'lett'; d.style.padding = '10px 14px'; d.textContent = `Siden stoppet (${stoppSted || 'ukjent sted'}) og ble lastet på nytt.`; document.body.append(d); setTimeout(() => d.remove(), 9000); }
+  const d = document.createElement('div'); d.id = 'lett'; d.style.padding = '10px 14px'; d.textContent = `Siden stoppet (${stoppSted || 'ukjent sted'}) og ble lastet på nytt. ${spor.les().hva}: ${foerHendt.join(', ')}`; document.body.append(d); setTimeout(() => d.remove(), 20000); }
 if (lett) {
   const d = document.createElement('div'), b = document.createElement('button'); d.id = 'lett'; d.append(`Lettere utgave: ${spor.les().hva} stoppet to ganger (${stoppSted || 'ukjent sted'}). `, b); b.textContent = 'Prøv full kvalitet';
   b.onclick = () => { clearInterval(pulsen); lukket = true; spor.sett({ lett: 0, stopp: [], tung: 0 }); location.reload(); }; document.body.append(d); setTimeout(() => d.remove(), 15000);
@@ -600,7 +656,7 @@ cv.addEventListener('webglcontextlost', e => {
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') location.reload(); });
 });
 
-let helt = false, forrige = 0, rolig = 0, sist = 0, snitt = 16, antall = 0, gaaSkala = Math.min(skala, BUD.gaa ?? (MOBIL ? 1.3 : 1.5)), gaaStart = gaaSkala, vent = 600, hevet = -1e9; BUD.full = skala; BUD.minst = Math.min(skala, MOBIL ? 1 : .7);
+const tider = []; let helt = false, forrige = 0, rolig = 0, sist = 0, snitt = 16, antall = 0, gaaSkala = Math.min(skala, BUD.gaa ?? (MOBIL ? 1.3 : 1.5)), gaaStart = gaaSkala, vent = 600, hevet = -1e9; BUD.full = skala; BUD.minst = Math.min(skala, MOBIL && !lett ? 1.6 : MOBIL ? 1 : .7);
 function loop(t) {
   requestAnimationFrame(loop); const dt = Math.min(.05, (t - forrige) / 1000 || 0); forrige = t;
   stedNaa = ROM[st.rom][0]; tungNaa = jobber.length > 0 || !!henter || SKARP.henter;      // det som kan ta minnet: rundbilder på vei inn og jobber i køen
@@ -650,9 +706,13 @@ function loop(t) {
   if (ring && !fv) { oppdaterRinger(); RING.uniforms.uMidt.value = midt ? 1 : 0; RING.depthTest = !midt; tegner.autoClear = false; tegner.render(ringer, kam); tegner.autoClear = true; }
   // går det tregt mens man beveger seg, tegnes det grovere til man står stille
   // gangoppløsningen går ned når bildene er trege, og opp igjen etter et par sekunder med jevne: et rykk av hopp og opplasting skal ikke gjøre resten av besøket uskarpt, men et nivå som faller rett igjen, prøves sjeldnere og sjeldnere.
-  // et enkelt rykk teller høyst 45 ms: med 200 ga ett rykk under lastingen en gange i halv oppløsning i ti sekunder etterpå
-  if (midt || skala !== gaaSkala) sist = 0; else { if (sist) { snitt += (Math.min(45, t - sist) - snitt) * .2; if (++antall > 20 && snitt > 23 && gaaSkala > BUD.minst) { gaaSkala = Math.max(BUD.minst, gaaSkala * .82); antall = 0; snitt = 16; if (t - hevet < 4000) vent = Math.min(7680, vent * 2); }
-      else if (antall > vent && snitt < 18 && gaaSkala < gaaStart) { gaaSkala = Math.min(gaaStart, gaaSkala / .82); antall = 0; hevet = t; } } sist = t; }
+  // medianen av de siste 45 bildene bestemmer: noen rykk under lasting gjorde ellers hele gangen uskarp
+  if (midt || skala !== gaaSkala) sist = 0; else { if (sist) { tider.push(t - sist); if (tider.length > 45) tider.shift(); snitt = [...tider].sort((a, b) => a - b)[tider.length >> 1]; if (++antall > 45 && snitt > 25 && gaaSkala > BUD.minst) { gaaSkala = Math.max(BUD.minst, gaaSkala * .82); antall = 0; tider.length = 0; if (t - hevet < 4000) vent = Math.min(7680, vent * 2); }
+      else if (antall > vent && snitt < 20 && gaaSkala < gaaStart) { gaaSkala = Math.min(gaaStart, gaaSkala / .82); antall = 0; hevet = t; } } sist = t; }
 }
-self.__st = { rund, grupper, jobber, avstandVed, friSikt, syn, scene, lettScene, nav: () => nav, get skala() { return [skala, gaaSkala]; }, BUD, env, st, hopp, tegner, kam, U, sti, naermest, get uren() { return uren; }, tving() { uren = 2; }, SKARP };
+// Steg 14 leser dybden ut herfra: seks sider på rad, avstand og kanttall som halve flyttall
+function lesKube(tk, n, kanaler) { const ut = new Uint16Array(6 * n * n * kanaler), gl = tegner.getContext(), fb = gl.createFramebuffer(), f = new Float32Array(n * n * 4); tegner.state.bindFramebuffer(gl.FRAMEBUFFER, fb);
+  for (let i = 0; i < 6; i++) { gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_CUBE_MAP_POSITIVE_X + i, tegner.properties.get(tk).__webglTexture, 0); gl.readPixels(0, 0, n, n, gl.RGBA, gl.FLOAT, f); for (let k = 0; k < n * n; k++) for (let c = 0; c < kanaler; c++) ut[(i * n * n + k) * kanaler + c] = THREE.DataUtils.toHalfFloat(c === 3 ? 1 : Math.min(65000, f[k * 4 + c])); }
+  tegner.state.bindFramebuffer(gl.FRAMEBUFFER, null); gl.deleteFramebuffer(fb); return ut; }
+self.__st = { rund, grupper, jobber, avstandVed, friSikt, syn, scene, lettScene, nav: () => nav, get skala() { return [skala, gaaSkala]; }, BUD, env, st, hopp, tegner, kam, U, sti, naermest, plasser, lesKube, get uren() { return uren; }, tving() { uren = 2; }, SKARP };
 start().catch(e => { $('ltekst').textContent = 'Modellen ble ikke hentet. Last siden på nytt. (' + e.message + ')'; console.error(e); });
