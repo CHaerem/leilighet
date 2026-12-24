@@ -4,6 +4,7 @@
 <link rel="artifact-thumbnail" href="forside.jpg">
 <meta name="robots" content="noindex">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<link rel="modulepreload" href="lib/three.module.min.js"><link rel="modulepreload" href="visning.js">
 <style>
 :root{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
@@ -32,7 +33,7 @@ canvas#v{cursor:grab}canvas#v:active{cursor:grabbing}
 #spak{display:none}#tips{bottom:92px}
 #rom{justify-content:center;padding-bottom:20px}#romrad{flex:0 1 auto;padding-right:0}#rom button:hover{background:rgba(60,57,50,.9)}#rom #turknapp:hover{background:#f0c98c}#rom button[aria-pressed=true]:hover{background:#fff}
 }
-@media(max-height:760px) and (min-height:481px){#spak{width:96px;height:96px;bottom:calc(74px + env(safe-area-inset-bottom,0px))}#spak i{width:40px;height:40px;margin:-20px}#rom{padding-top:6px;padding-bottom:calc(8px + env(safe-area-inset-bottom,0px))}#rom button{min-height:40px;padding:0 14px}#tips{bottom:calc(182px + env(safe-area-inset-bottom,0px))}}
+@media(max-height:760px) and (min-height:481px){#spak{width:96px;height:96px;bottom:calc(74px + env(safe-area-inset-bottom,0px))}#spak i{width:40px;height:40px;margin:-20px}#rom{padding-top:6px;padding-bottom:calc(8px + env(safe-area-inset-bottom,0px))}#rom button{padding:0 14px}#tips{bottom:calc(182px + env(safe-area-inset-bottom,0px))}}
 @media(max-height:480px){#spak{bottom:calc(80px + env(safe-area-inset-bottom,0px));width:92px;height:92px}#tips{bottom:auto;top:calc(env(safe-area-inset-top,0px) + 12px);max-width:min(460px,calc(100vw - 340px))}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 #romnavn{position:fixed;left:max(12px,env(safe-area-inset-left,0px));top:calc(env(safe-area-inset-top,0px) + 12px);padding:6px 14px;border-radius:14px;background:rgba(28,27,24,.6);color:#f4f1ea;font-weight:600;font-size:15px;opacity:0;pointer-events:none}
