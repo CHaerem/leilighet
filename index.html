@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="nb"><head><meta charset="utf-8"><title>Gå rundt i leiligheten</title>
+<meta name="claude:search" content="Interaktiv 3D-modell av en leilighet som man går rundt i, for telefon og datamaskin. Dra for å se deg rundt, trykk på gulvet for å gå dit, eller hopp mellom rommene med knappene nederst. Fullskjerms rom med dagslys. Virtuell visning, walkthrough, 3D-omvisning.">
+<link rel="artifact-thumbnail" href="forside.jpg">
+<meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0;overflow:hidden;background:#22211e;color:#f4f1ea;font:16px/1.4 "Figtree",system-ui,-apple-system,"Segoe UI",sans-serif;overscroll-behavior:none}
+canvas#v{position:fixed;inset:0;width:100%;height:100%;touch-action:none;display:block;outline:none}
+#last{position:fixed;inset:0;display:grid;place-content:center;gap:14px;text-align:center;background:#22211e;padding:24px;transition:opacity .5s}
+#last.liten{inset:auto;left:50%;top:calc(env(safe-area-inset-top,0px) + 12px);transform:translateX(-50%);padding:10px 18px;border-radius:16px;background:rgba(28,27,24,.82);gap:6px;pointer-events:none}#last.liten h1{display:none}#last.liten #bar{width:min(200px,60vw);margin:0 auto}
+#last:not(.liten){background:linear-gradient(rgba(34,33,30,.55),rgba(34,33,30,.9)),url(forside.jpg) center/cover #22211e}
+#last h1{font-size:34px;line-height:1.05;margin:0;font-weight:650}#last p{margin:0;color:#cfc9bc}
+#bar{height:6px;width:min(280px,70vw);margin:6px auto 0;background:#45423b;border-radius:3px;overflow:hidden}#bar i{display:block;height:100%;width:0;background:#e9b872}
+#rom{position:fixed;left:0;right:0;bottom:0;display:flex;gap:8px;padding:10px max(14px,env(safe-area-inset-right,0px)) calc(12px + env(safe-area-inset-bottom,0px)) max(14px,env(safe-area-inset-left,0px))}
+#romrad{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;flex:1 1 auto;padding-right:14px}#romrad::-webkit-scrollbar{display:none}
+#romrad.mer{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 44px),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 44px),transparent)}
+#romrad.foer{-webkit-mask-image:linear-gradient(to right,transparent,#000 36px);mask-image:linear-gradient(to right,transparent,#000 36px)}
+#romrad.foer.mer{-webkit-mask-image:linear-gradient(to right,transparent,#000 36px,#000 calc(100% - 44px),transparent);mask-image:linear-gradient(to right,transparent,#000 36px,#000 calc(100% - 44px),transparent)}
+#rom button{flex:none;min-height:44px;padding:0 16px;border:0;border-radius:22px;background:rgba(28,27,24,.72);color:#f4f1ea;font:inherit;font-weight:550;cursor:pointer}
+#rom button[aria-pressed=true]{background:#f4f1ea;color:#1c1b18}
+#rom #turknapp{background:rgba(233,184,114,.92);color:#1c1b18}#rom #turknapp[aria-pressed=true]{background:#e9b872}
+button:focus-visible,canvas:focus-visible{outline:3px solid #e9b872;outline-offset:2px}
+body:not(.klar) #spak{visibility:hidden}
+#spak{position:fixed;left:max(18px,env(safe-area-inset-left,0px));bottom:calc(84px + env(safe-area-inset-bottom,0px));width:112px;height:112px;border-radius:50%;background:rgba(28,27,24,.38);border:1.5px solid rgba(244,241,234,.45);touch-action:none}
+#spak i{position:absolute;left:50%;top:50%;width:46px;height:46px;margin:-23px;border-radius:50%;background:rgba(244,241,234,.85)}
+#tips{opacity:0;position:fixed;left:50%;bottom:calc(214px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);width:max-content;max-width:calc(100vw - 32px);padding:10px 16px;border-radius:14px;background:rgba(28,27,24,.8);text-align:center;transition:opacity .6s;pointer-events:none}
+@media(hover:hover) and (pointer:fine){
+canvas#v{cursor:grab}canvas#v:active{cursor:grabbing}
+#spak{display:none}#tips{bottom:92px}
+#rom{justify-content:center;padding-bottom:20px}#romrad{flex:0 1 auto;padding-right:0}#rom button:hover{background:rgba(60,57,50,.9)}#rom #turknapp:hover{background:#f0c98c}#rom button[aria-pressed=true]:hover{background:#fff}
+}
+@media(max-height:760px) and (min-height:481px){#spak{width:96px;height:96px;bottom:calc(74px + env(safe-area-inset-bottom,0px))}#spak i{width:40px;height:40px;margin:-20px}#rom{padding-top:6px;padding-bottom:calc(8px + env(safe-area-inset-bottom,0px))}#rom button{min-height:40px;padding:0 14px}#tips{bottom:calc(182px + env(safe-area-inset-bottom,0px))}}
+@media(max-height:480px){#spak{bottom:calc(80px + env(safe-area-inset-bottom,0px));width:92px;height:92px}#tips{bottom:auto;top:calc(env(safe-area-inset-top,0px) + 12px);max-width:min(460px,calc(100vw - 340px))}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+#romnavn{position:fixed;left:max(12px,env(safe-area-inset-left,0px));top:calc(env(safe-area-inset-top,0px) + 12px);padding:6px 14px;border-radius:14px;background:rgba(28,27,24,.6);color:#f4f1ea;font-weight:600;font-size:15px;opacity:0;pointer-events:none}
+#slor{position:fixed;inset:0;background:#22211e;opacity:0;pointer-events:none}
+#tapt{position:fixed;inset:0;display:grid;place-content:center;gap:16px;text-align:center;background:#22211e;padding:24px}#tapt p{margin:0;color:#cfc9bc}#tapt button{justify-self:center;min-height:44px;padding:0 18px;border:0;border-radius:22px;background:#f4f1ea;color:#1c1b18;font:inherit;font-weight:550}
+@media(max-width:620px){#last.liten{left:max(12px,env(safe-area-inset-left,0px));transform:none}}
+.prikk{position:fixed;width:34px;height:34px;margin:-17px;border-radius:50%;border:2.5px solid rgba(244,241,234,.95);pointer-events:none;animation:prikk .7s ease-out forwards}@keyframes prikk{from{transform:scale(.4);opacity:1}to{transform:scale(1.25);opacity:0}}
+#lett{position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 72px);transform:translateX(-50%);width:max-content;max-width:calc(100vw - 24px);padding:8px 8px 8px 14px;border-radius:22px;background:rgba(30,29,27,.86);color:#f4f1ea;font-size:14px;display:flex;align-items:center;gap:10px;box-sizing:border-box}
+#lett button{flex:none;border:0;border-radius:16px;min-height:44px;padding:0 14px;background:#f4f1ea;color:#1e1d1b;font:inherit;white-space:nowrap;cursor:pointer}
+#kilder{position:fixed;right:max(10px,env(safe-area-inset-right,0px));top:calc(env(safe-area-inset-top,0px) + 8px);font-size:11px;color:rgba(244,241,234,.8);text-shadow:0 1px 3px #000;text-decoration:none}
+</style></head><body>
+<canvas id="v" tabindex="0" aria-label="3D-modell av leiligheten. Piltaster eller W, A, S og D for å gå, dra for å se deg rundt."></canvas>
+<div id="slor"></div>
+<div id="romnavn" aria-live="polite"></div>
+<div id="spak" aria-hidden="true"><i></i></div>
+<div id="tips"></div>
+<nav id="rom" aria-label="Rom"></nav>
+<div id="last" role="status"><h1>Gå rundt i leiligheten</h1><p id="ltekst">Henter modellen</p><div id="bar"><i></i></div></div>
+<script src="lib/meshopt_decoder.js"></script>
+<script type="module" src="visning.js"></script>
+<a id="kilder" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap, Kartverket</a>
+</body></html>
