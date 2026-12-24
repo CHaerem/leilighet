@@ -44,8 +44,11 @@ const lett = spor.les().lett || 0;
 var lukket = false, tungNaa = true, stedNaa = 'lastingen'; const puls = () => spor.sett({ tung: tungNaa && !lukket && document.visibilityState === 'visible' ? Date.now() : 0, sted: stedNaa });
 const stoppSted = spor.les().sted; puls(); const pulsen = setInterval(puls, 2000);
 document.addEventListener('visibilitychange', puls); addEventListener('pagehide', () => { lukket = true; puls(); }); addEventListener('pageshow', () => { lukket = false; puls(); });
+// TELEFONEN HAR ET TAK VI IKKE KAN MÅLE: Safari stopper siden når grafikkminnet blir for stort, og simulatoren gjør det ikke. Utgaven som
+// aldri krasjet på eierens iPhone 16 Pro (24. desember 2026 kl. 12:51), ba om 252 MB medregnet lerretet; to senere ba om rundt 400 for å bli
+// skarpere, og krasjet. Prøven prover/gpuminne.js feiler over 250. Lerretet har samme størrelse hele tiden: å bytte den koster et ekstra sett.
 // flate: rundbildenes sidelengde, dybde: kanttestens, bland: hvor mange som blandes, inne: hvor mange som holdes i minnet
-const BUD = MOBIL ? [{ flate: 1024, dybde: 512, bland: 3, inne: 5, skala: 2.4, gaa: 1.6, stor: 512, speil: 256 }, { flate: 768, dybde: 256, bland: 1, inne: 2, skala: 1.25, stor: 256, speil: 128 }, { flate: 512, dybde: 256, bland: 1, inne: 1, skala: 1, stor: 256, speil: 96 }][lett]
+const BUD = MOBIL ? [{ flate: 1024, dybde: 384, bland: 3, inne: 3, skala: 1.7, gaa: 1.7, stor: 512, liten: 256, speil: 256 }, { flate: 768, dybde: 256, bland: 1, inne: 2, skala: 1.25, stor: 256, speil: 128 }, { flate: 512, dybde: 256, bland: 1, inne: 1, skala: 1, stor: 256, speil: 96 }][lett]
   : [{ flate: (navigator.deviceMemory ?? 8) >= 8 ? 2048 : 1536, dybde: 768, bland: 3, inne: 4, skala: 2, stor: 1024, speil: 512 }, { flate: 1024, dybde: 512, bland: 2, inne: 3, skala: 1.25, stor: 512, speil: 256 }, { flate: 0, skala: 1, stor: 512, speil: 256 }][lett];
 
 // ---------- henting
@@ -247,7 +250,7 @@ async function start() {
   const mt = new THREE.DataTexture(m, 4, info.mat.length, THREE.RGBAFormat, THREE.FloatType); mt.needsUpdate = true; U.uMat.value = mt;
   const snitt = f => { const t = new THREE.DataArrayTexture(new Uint8Array(f.flatMap(c => [...c, 255])), 1, 1, f.length); t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; return t; };
   if (senere) { U.uA.value = snitt(info.snitt.stor); U.uB.value = snitt(info.snitt.smaa); }
-  const teksturer = async () => { for (const [k, f, n] of [['uA', info.stor, BUD.stor], ['uB', info.smaa, Math.min(512, BUD.stor)]]) { const t = await lagStabel(f, n); U[k].value?.dispose(); U[k].value = t; uren = 3; } };      // etter hverandre, så de to ikke ligger pakket ut samtidig
+  const teksturer = async () => { for (const [k, f, n] of [['uA', info.stor, BUD.stor], ['uB', info.smaa, BUD.liten ?? Math.min(512, BUD.stor)]]) { const t = await lagStabel(f, n); U[k].value?.dispose(); U[k].value = t; uren = 3; } };      // etter hverandre, så de to ikke ligger pakket ut samtidig
   const sky = await bilde('himmel.jpg'), forst = Promise.all(foerst.map(hentGruppe)); if (!senere) await teksturer(); await forst;
   $('ltekst').textContent = 'Setter opp rommene'; await new Promise(r => setTimeout(r, 30));
   const ht = new THREE.Texture(sky); Object.assign(ht, { colorSpace: THREE.SRGBColorSpace, wrapS: THREE.RepeatWrapping, flipY: false, needsUpdate: true, generateMipmaps: false, minFilter: THREE.LinearFilter });
@@ -383,7 +386,7 @@ const rundScene = new THREE.Scene(); { const o = new THREE.Mesh(new THREE.BoxGeo
 // sidene man ser på i 2048 og legges utenpå, høyst tre om gangen (16 MB hver), og slippes når man går.
 const biter = async b => { const n = new Uint32Array(await b.slice(0, 24).arrayBuffer()); let o = 24; return [...n].map(l => b.slice(o, o += l, 'image/jpeg')); };      // h_*.bin: seks lengder, så seks bilder
 // De var av et døgn, fordi eierens iPhone 16 Pro krasjet; det viste seg å være hele scenen som ble tegnet (se lettScene).
-const SKARP = { paa: MOBIL && !lett && BUD.flate === 1024, r: null, del: null, henter: false, flate: new Map(), neste: null, ledig: [] };
+const SKARP = { paa: false, r: null, del: null, henter: false, flate: new Map(), neste: null, ledig: [] };
 let skarpArb; const fireDel = async del => { const b = await createImageBitmap(del), h = b.width / 2, im = []; for (let i = 0; i < 4; i++) im.push(await createImageBitmap(b, i % 2 * h, (i >> 1) * h, h, h)); b.close(); return im; };
 // siden pakkes ut og deles i fire i en egen tråd: 16 MB i ett tok over 50 ms og ga et rykk
 const pakkSkarp = del => { if (skarpArb === undefined) try { skarpArb = new Worker(new URL('henter.js', document.baseURI)); } catch { skarpArb = null; }
@@ -545,6 +548,8 @@ function tur(t, dt) {
   }
 }
 
+if (!lett && (spor.les().stopp || []).some(x => Date.now() - x < 20000)) {      // ett stopp: si hvor, så det kan meldes videre
+  const d = document.createElement('div'); d.id = 'lett'; d.style.padding = '10px 14px'; d.textContent = `Siden stoppet (${stoppSted || 'ukjent sted'}) og ble lastet på nytt.`; document.body.append(d); setTimeout(() => d.remove(), 9000); }
 if (lett) {
   const d = document.createElement('div'), b = document.createElement('button'); d.id = 'lett'; d.append(`Lettere utgave: ${spor.les().hva} stoppet to ganger (${stoppSted || 'ukjent sted'}). `, b); b.textContent = 'Prøv full kvalitet';
   b.onclick = () => { clearInterval(pulsen); lukket = true; spor.sett({ lett: 0, stopp: [], tung: 0 }); location.reload(); }; document.body.append(d); setTimeout(() => d.remove(), 15000);
