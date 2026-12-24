@@ -189,11 +189,16 @@ class Utvalg {
     return this.scene;
   }
 }
-function naerPunkt(x, y, z) { let b = null, d = 1e9; for (const q of syn.punkt) { const e = Math.hypot(q.p[0] - x, q.p[1] - y, 2 * (q.p[2] - z)) - (syn.gaa.q === q ? .15 : 0); if (e < d) { d = e; b = q; } } return b?.data ? b : null; }
-const lettScene = (u, ...p) => { const q = syn.gaa && naerPunkt(...p); return q ? u.velg(q) : scene; };
+function naerPunkt(x, y, z, lastet) { let b = null, d = 1e9; for (const q of syn.punkt) { if (lastet ? !q.data : q.feil) continue; const e = Math.hypot(q.p[0] - x, q.p[1] - y, 2 * (q.p[2] - z)) - (syn.gaa.q === q ? .15 : 0); if (e < d) { d = e; b = q; } } return b; }
+// Mangler lista for punktet, tegnes det som synes fra det nærmeste som er hentet. Aldri hele scenen: på terrassen er den 1,8
+// millioner trekanter der 0,1 synes, og på tregt nett ble den tegnet bilde etter bilde til lista kom (24. desember 2026:
+// eierens iPhone 16 Pro krasjet når han gikk ut dit).
+const lettScene = (u, ...p) => { let q = syn.gaa && naerPunkt(...p); if (q && !q.data) q = naerPunkt(...p, true); return q ? u.velg(q) : scene; };
+let vilHa = null;                // punktet noen venter på, hentes før de andre
+function liste(...p) { const q = syn.gaa && naerPunkt(...p); if (!q || q.data) return Promise.resolve(); vilHa = q; return new Promise(ok => (q.venter ||= []).push(ok)); }
 async function hentLister() {    // de nærmeste først, resten i ro og mak
-  for (;;) { const k = kam.position, a2 = q => Math.hypot(q.p[0] - k.x, q.p[1] - k.y, 2 * (q.p[2] - k.z)), v = syn.punkt.filter(q => !q.data && !q.feil).sort((a, b) => a2(a) - a2(b))[0]; if (!v) return;
-    try { const r = await fetch(`s_${v.navn}.bin`); if (!r.ok) throw r.status; v.data = new Uint8Array(await r.arrayBuffer()); } catch { v.feil = true; } }
+  for (;;) { const k = kam.position, a2 = q => Math.hypot(q.p[0] - k.x, q.p[1] - k.y, 2 * (q.p[2] - k.z)), v = syn.punkt.filter(q => !q.data && !q.feil).sort((a, b) => (b === vilHa) - (a === vilHa) || a2(a) - a2(b))[0]; if (!v) return;
+    try { const r = await fetch(`s_${v.navn}.bin`); if (!r.ok) throw r.status; v.data = new Uint8Array(await r.arrayBuffer()); } catch { v.feil = true; } v.venter?.forEach(f => f()); v.venter = null; }
 }
 
 // Mens modellen hentes, vises rundbildet der man starter: man kan se seg rundt med en gang, og resten lastes bak.
@@ -254,7 +259,7 @@ async function start() {
   if (info.syn) { syn.maks = info.syn.maks; for (const [navn, ...p] of info.syn.punkt) syn.punkt.push({ navn, p }); syn.gaa = new Utvalg(h); syn.dybde = new Utvalg(h); hentLister(); }
   if (BUD.flate) for (const r of info.rund || []) rund.push({ ...r, st: 0 });
   lagRinger(); byggRom(); storrelse(); const blikk = forhand.t && [st.gir, st.nikk]; forhand.ferdig = true;
-  hopp(location.hash.slice(1) in ROM ? location.hash.slice(1) : 'stue'); if (blikk) [st.gir, st.nikk] = blikk; st.startet = true;
+  const id0 = location.hash.slice(1) in ROM ? location.hash.slice(1) : 'stue', p0 = ROM[id0][1]; await liste(p0[0], p0[1], p0[2] + OYE); hopp(id0); if (blikk) [st.gir, st.nikk] = blikk; st.startet = true;
   const sted = spor.les().sted3; if (sted && Date.now() - sted[5] < 36e5 && N.hoy(sted[0], sted[1], sted[2]) !== null) { st.p = sted.slice(0, 3); st.z = st.p[2]; st.oy = N.oye(...st.p); [st.gir, st.nikk] = sted.slice(3, 5); settRom(romVed(st.p), true); } spor.sett({ sted3: null });      // tilbake etter at grafikken ble sluppet: der man sto
   $('last').style.opacity = 0; setTimeout(() => $('last').remove(), 600); document.body.classList.add('klar'); $('tips').style.opacity = 1; bomTid = setTimeout(() => { $('tips').style.opacity = 0; }, 7000);
   requestAnimationFrame(loop);
@@ -278,7 +283,7 @@ function rundskue(rom) {
   const R = ROM[rom], cc = rundkamera(.05, rt, SPEIL[rom] || [R[1][0], R[1][1], R[1][2] + 1.5]); let ev, eu, uk;
   const L = [0, 1, 2, 3, 4, 5].map(i => () => { flateJobb(rt, cc, i, () => { ev = U.uEv.value; eu = U.uEvUte.value; uk = U.uEnv.value; U.uEnv.value = null; U.uEv.value = R[3]; U.uEvUte.value = rom === 'terrasse' ? R[3] : UTE_FRA_INNE; U.uRaa.value = 1; for (const o of speilOgGlass) o.visible = false; },
     () => { for (const o of speilOgGlass) o.visible = true; U.uEv.value = ev; U.uEvUte.value = eu; U.uEnv.value = uk; }); if (i === 5) { env[rom] = rt.texture; if (st.rom === rom) U.uEnv.value = rt.texture; uren = 3; } });
-  if (U.uEnv.value) jobber.push(...L); else L.forEach(f => f());
+  liste(...cc.position.toArray()).then(() => { if (U.uEnv.value || st.startet) jobber.push(...L); else L.forEach(f => f()); });
 }
 
 // ---------- rundbilder: ferdig rendrede bilder i øyehøyde, lagt på modellen der de faktisk ser flaten
@@ -313,6 +318,7 @@ async function hentRund(r) {
     for (let i = 0; i < 6; i++) { const b = gjenbruk ? (forhand.gitt = true, forhand.t.image[i]) : await createImageBitmap(deler[i], fl < nativ ? { resizeWidth: fl, resizeHeight: fl, resizeQuality: 'high' } : {});
       await new Promise(ok => jobber.push(() => { p ||= finnPlass(r); tegner.state.bindTexture(gl.TEXTURE_CUBE_MAP, p.tex); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
         gl.texSubImage2D(gl.TEXTURE_CUBE_MAP_POSITIVE_X + i, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, b); b.close(); ok(); })); }
+    await liste(...r.p);
     jobber.push(() => { tegner.state.bindTexture(gl.TEXTURE_CUBE_MAP, p.tex); gl.generateMipmap(gl.TEXTURE_CUBE_MAP); cc = rundkamera(.03, p.rt, r.p); });
     for (let i = 0; i < 6; i++) jobber.push(() => flateJobb(p.rt, cc, i, () => { for (const k of ['uD0', 'uD1', 'uD2']) if (U[k].value === p.rt.texture) U[k].value = null; U.uRaa.value = 2; for (const o of speilOgGlass) if (o.renderOrder === 5) o.visible = false; }, () => { for (const o of speilOgGlass) o.visible = true; }));
     jobber.push(() => { r.plass = p; r.tid = performance.now(); r.st = 2; uren = 3; henter--; });
@@ -434,7 +440,7 @@ function vis(tekst, ms) { const t = $('tips'); t.textContent = tekst; t.style.op
 const bom = () => vis('Trykk på gulvet for å gå dit.', 1800);
 function prikk(x, y) { const p = document.createElement('i'); p.className = 'prikk'; p.style.left = x + 'px'; p.style.top = y + 'px'; document.body.append(p); setTimeout(() => p.remove(), 700); }
 function hopp(id) { const R = ROM[id], sl = $('slor'); st.snu = null; st.snuNeste = false; st.fraTrykk = false;        // et kort slør over byttet, så hoppet ikke rykker
-  if (st.startet && sl) { sl.style.transition = 'none'; sl.style.opacity = 1; requestAnimationFrame(() => requestAnimationFrame(() => { sl.style.transition = 'opacity .45s'; sl.style.opacity = 0; })); } st.p = naermest(...R[1]); st.z = st.p[2]; st.oy = N.oye(...st.p); const e = [R[2][0] - st.p[0], R[2][1] - st.p[1], R[2][2] - st.p[2] - st.oy]; st.gir = Math.atan2(e[1], e[0]); st.nikk = Math.atan2(e[2], Math.hypot(e[0], e[1])); st.sti = []; st.glir = false; settRom(id, true); uren = 3; }
+  if (st.startet && sl) { sl.style.transition = 'none'; sl.style.opacity = 1; Promise.race([liste(R[1][0], R[1][1], R[1][2] + OYE), new Promise(ok => setTimeout(ok, 4000))]).then(() => requestAnimationFrame(() => requestAnimationFrame(() => { sl.style.transition = 'opacity .45s'; sl.style.opacity = 0; uren = 3; }))); } st.p = naermest(...R[1]); st.z = st.p[2]; st.oy = N.oye(...st.p); const e = [R[2][0] - st.p[0], R[2][1] - st.p[1], R[2][2] - st.p[2] - st.oy]; st.gir = Math.atan2(e[1], e[0]); st.nikk = Math.atan2(e[2], Math.hypot(e[0], e[1])); st.sti = []; st.glir = false; settRom(id, true); uren = 3; }
 const toneAv = id => { const R = ROM[id]; return [R[3], id === 'terrasse' ? R[3] : UTE_FRA_INNE, ...hvit(R[4])]; };      // eksponering inne og ute, og hvitpunkt
 function settRom(id, straks) {
   if (st.startet && id !== st.rom) { const v = $('romnavn'); v.textContent = ROM[id][0]; v.style.transition = 'none'; v.style.opacity = 1; clearTimeout(settRom.t); settRom.t = setTimeout(() => { v.style.transition = 'opacity .8s'; v.style.opacity = 0; }, 1400); }      // romnavnet kort øverst
@@ -559,7 +565,7 @@ function loop(t) {
   const fp = forhand.t && !midt && forhand.p, fv = fp && Math.hypot(kam.position.x - fp[0], kam.position.y - fp[1], kam.position.z - fp[2]) < .02;      // rundbildet fra lastingen, til det ekte er klart
   if (midt || fp && !fv) slippForhand();
   if (fv) { const u = U.uP0.value; U.uP0.value = forhand.t; tegner.render(rundScene, kam); U.uP0.value = u; uren = Math.max(uren, 1); }
-  else tegner.render(midt ? rundScene : hel ? scene : lettScene(syn.gaa, kam.position.x, kam.position.y, kam.position.z), kam);
+  else tegner.render(midt ? rundScene : hel && !MOBIL ? scene : lettScene(syn.gaa, kam.position.x, kam.position.y, kam.position.z), kam);
   if (ring && !fv) { oppdaterRinger(); RING.uniforms.uMidt.value = midt ? 1 : 0; RING.depthTest = !midt; tegner.autoClear = false; tegner.render(ringer, kam); tegner.autoClear = true; }
   // går det tregt mens man beveger seg, tegnes det grovere til man står stille
   // gangoppløsningen går ned når bildene er trege, og opp igjen etter et par sekunder med jevne: et rykk av hopp og opplasting skal ikke gjøre resten av besøket uskarpt, men et nivå som faller rett igjen, prøves sjeldnere og sjeldnere
