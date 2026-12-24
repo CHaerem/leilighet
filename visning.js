@@ -502,6 +502,7 @@ addEventListener('keyup', e => tast.delete(TAST[e.code])); addEventListener('blu
 // stående telefon: minst 50 grader i bredden, ellers er et lite rom bare vegg
 function storrelse() { tegner.setSize(innerWidth, innerHeight, false); kam.aspect = innerWidth / innerHeight; kam.fov = (kam.aspect < 1 ? Math.min(90, Math.max(78, 2 * Math.atan(Math.tan(25 * Math.PI / 180) / kam.aspect) * 180 / Math.PI)) : 62) * zoom; kam.updateProjectionMatrix(); uren = 3; }
 addEventListener('resize', storrelse);
+addEventListener('hashchange', () => { const id = location.hash.slice(1); if (st.startet && id in ROM) { stoppTur(); hopp(id); } });      // en lenke til et rom når siden alt er åpen
 // Mister nettleseren grafikken (ofte etter en stund i bakgrunnen på telefon), lastes siden på nytt når den vises igjen
 // En skjult visning slipper grafikken. Alle åpne visninger deler én grafikkprosess i iOS, og en lenke til et rom åpner en ny
 // mens den gamle blir liggende: fire visninger tok 295 MB der én tar 90 (iOS-simulatoren, 23. desember 2026), og det vokste
