@@ -45,7 +45,7 @@ var lukket = false, tungNaa = true, stedNaa = 'lastingen'; const puls = () => sp
 const stoppSted = spor.les().sted; puls(); const pulsen = setInterval(puls, 2000);
 document.addEventListener('visibilitychange', puls); addEventListener('pagehide', () => { lukket = true; puls(); }); addEventListener('pageshow', () => { lukket = false; puls(); });
 // flate: rundbildenes sidelengde, dybde: kanttestens, bland: hvor mange som blandes, inne: hvor mange som holdes i minnet
-const BUD = MOBIL ? [{ flate: 1024, dybde: 384, bland: 2, inne: 2, skala: 1.6, stor: 512, speil: 256 }, { flate: 768, dybde: 256, bland: 1, inne: 2, skala: 1.25, stor: 256, speil: 128 }, { flate: 512, dybde: 256, bland: 1, inne: 1, skala: 1, stor: 256, speil: 96 }][lett]
+const BUD = MOBIL ? [{ flate: 1024, dybde: 512, bland: 2, inne: 4, skala: 2.4, gaa: 1.6, stor: 512, speil: 256 }, { flate: 768, dybde: 256, bland: 1, inne: 2, skala: 1.25, stor: 256, speil: 128 }, { flate: 512, dybde: 256, bland: 1, inne: 1, skala: 1, stor: 256, speil: 96 }][lett]
   : [{ flate: (navigator.deviceMemory ?? 8) >= 8 ? 2048 : 1536, dybde: 768, bland: 3, inne: 4, skala: 2, stor: 1024, speil: 512 }, { flate: 1024, dybde: 512, bland: 2, inne: 3, skala: 1.25, stor: 512, speil: 256 }, { flate: 0, skala: 1, stor: 512, speil: 256 }][lett];
 
 // ---------- henting
@@ -262,7 +262,7 @@ async function start() {
   const id0 = location.hash.slice(1) in ROM ? location.hash.slice(1) : 'stue', p0 = ROM[id0][1]; await liste(p0[0], p0[1], p0[2] + OYE); hopp(id0); if (blikk) [st.gir, st.nikk] = blikk; st.startet = true;
   const sted = spor.les().sted3; if (sted && Date.now() - sted[5] < 36e5 && N.hoy(sted[0], sted[1], sted[2]) !== null) { st.p = sted.slice(0, 3); st.z = st.p[2]; st.oy = N.oye(...st.p); [st.gir, st.nikk] = sted.slice(3, 5); settRom(romVed(st.p), true); } spor.sett({ sted3: null });      // tilbake etter at grafikken ble sluppet: der man sto
   $('last').style.opacity = 0; setTimeout(() => $('last').remove(), 600); document.body.classList.add('klar'); $('tips').style.opacity = 1; bomTid = setTimeout(() => { $('tips').style.opacity = 0; }, 7000);
-  requestAnimationFrame(loop);
+  requestAnimationFrame(loop); if (BUD.flate) setTimeout(forhent, 1500);
 }
 
 // Tunge ting deles i små jobber, én per bilde på skjermen, så gangen ikke rykker.
@@ -289,6 +289,10 @@ function rundskue(rom) {
 // ---------- rundbilder: ferdig rendrede bilder i øyehøyde, lagt på modellen der de faktisk ser flaten
 const rund = [], plasser = []; let henter = 0, arb;
 let pakkKo = Promise.resolve();      // én om gangen: tråden har ett svar-håndtak, og forhåndsvisningen og første rundbilde kom ellers i beina på hverandre
+// Rundbildene hentes på forhånd, det neste på veien først: kom de først når de trengtes, manglet det nærmeste i 11 % av
+// bildene mens man gikk på 30 Mbit, og den grovere modellen syntes til det var tonet inn
+const lagret = new Map(); function blob(fil) { let l = lagret.get(fil); if (!l) { l = fetch(fil).then(r => { if (!r.ok) throw new Error(fil + ' ' + r.status); return r.blob(); }); l.catch(() => lagret.delete(fil)); lagret.set(fil, l); } return l; }
+async function forhent() { for (;;) { const v = rund.filter(r => r.st !== 3 && !lagret.has(bildefil(r))).sort((a, b) => a.av - b.av)[0]; if (!v) return; try { await blob(bildefil(v)); } catch { await new Promise(ok => setTimeout(ok, 3000)); } } }
 const bildefil = r => r.fil.replace('r_', BUD.flate <= 1024 ? 'm_' : 'h_').replace('.jpg', '.bin');      // m_: 1024 per side, h_: 2048
 const pakkUt = (url, fl) => (pakkKo = pakkKo.then(() => pakkUt1(url, fl), () => pakkUt1(url, fl)));
 function pakkUt1(url, fl) {       // bildet pakkes ut i en egen tråd når nettleseren tillater det
@@ -305,7 +309,7 @@ function lagPlass(fl) {          // en fast plass i skjermkortets minne, som bru
 }
 function finnPlass(ny) {
   if (plasser.length < BUD.inne) { const p = lagPlass(ny.fl); plasser.push(p); p.eier = ny; return p; }
-  const p = plasser.reduce((a, b) => b.eier.av > a.eier.av ? b : a); p.eier.st = 0; p.eier.plass = null; p.eier = ny; return p;
+  const p = plasser.reduce((a, b) => (b.eier.vil ? 0 : 100) + b.eier.av > (a.eier.vil ? 0 : 100) + a.eier.av ? b : a); p.eier.st = 0; p.eier.plass = null; p.eier = ny; return p;
 }
 async function hentRund(r) {
   r.st = 1; henter++;
@@ -313,7 +317,7 @@ async function hentRund(r) {
     // det første rundbildet er ofte det forhåndsvisningen alt har pakket ut: bruk de samme bildene, så det ikke hentes og ligger i minnet to ganger
     const gjenbruk = forhand.t && forhand.fil === r.fil && !forhand.gitt && forhand.t.image.every(b => b.width === Math.min(BUD.flate, b.width));
     // én side om gangen: pakkes ut, lastes opp og slippes før den neste, så bare én side ligger utpakket (4 MB på telefonen, ikke 155)
-    const gl = tegner.getContext(), fil = bildefil(r), nativ = fil.startsWith('h_') ? 2048 : 1024, fl = gjenbruk ? forhand.t.image[0].width : Math.min(BUD.flate, nativ), deler = gjenbruk ? null : await biter(await (await fetch(fil)).blob()); let p, cc;
+    const gl = tegner.getContext(), fil = bildefil(r), nativ = fil.startsWith('h_') ? 2048 : 1024, fl = gjenbruk ? forhand.t.image[0].width : Math.min(BUD.flate, nativ), deler = gjenbruk ? null : await biter(await blob(fil)); let p, cc;
     r.fl = fl;
     for (let i = 0; i < 6; i++) { const b = gjenbruk ? (forhand.gitt = true, forhand.t.image[i]) : await createImageBitmap(deler[i], fl < nativ ? { resizeWidth: fl, resizeHeight: fl, resizeQuality: 'high' } : {});
       await new Promise(ok => jobber.push(() => { p ||= finnPlass(r); tegner.state.bindTexture(gl.TEXTURE_CUBE_MAP, p.tex); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
@@ -330,11 +334,17 @@ const rundScene = new THREE.Scene(); { const o = new THREE.Mesh(new THREE.BoxGeo
 // Telefonen holder rundbildene i 1024 per side, og det er 2,5 ganger for lite for skjermen. Står man stille midt i et, hentes
 // sidene man ser på i 2048 og legges utenpå, høyst tre om gangen (16 MB hver), og slippes når man går.
 const biter = async b => { const n = new Uint32Array(await b.slice(0, 24).arrayBuffer()); let o = 24; return [...n].map(l => b.slice(o, o += l, 'image/jpeg')); };      // h_*.bin: seks lengder, så seks bilder
-// AV inntil videre (23. desember 2026): eieren fikk Claude-appens «Couldn't load» ved rombytte på en iPhone 16 Pro, og de skarpe
-// sidene pakker ut opptil tre ganger 16 MB og forstørrer lerretet idet man står stille. Slås på igjen når det er prøvd på telefonen.
-const SKARP = { paa: false && MOBIL && !lett && BUD.flate === 1024, skala: 2.2, r: null, del: null, henter: false, flate: new Map() };
+// De var av et døgn, fordi eierens iPhone 16 Pro krasjet; det viste seg å være hele scenen som ble tegnet (se lettScene).
+const SKARP = { paa: MOBIL && !lett && BUD.flate === 1024, r: null, del: null, henter: false, flate: new Map(), neste: null, ledig: [] };
+let skarpArb; const fireDel = async del => { const b = await createImageBitmap(del), h = b.width / 2, im = []; for (let i = 0; i < 4; i++) im.push(await createImageBitmap(b, i % 2 * h, (i >> 1) * h, h, h)); b.close(); return im; };
+// siden pakkes ut og deles i fire i en egen tråd: 16 MB i ett tok over 50 ms og ga et rykk
+const pakkSkarp = del => { if (skarpArb === undefined) try { skarpArb = new Worker(new URL('henter.js', document.baseURI)); } catch { skarpArb = null; }
+  if (!skarpArb) return fireDel(del); return new Promise((ok, nei) => { skarpArb.onmessage = e => e.data.im ? ok(e.data.im) : nei(new Error(e.data.feil)); skarpArb.onerror = e => { e.preventDefault?.(); skarpArb = null; fireDel(del).then(ok, nei); }; skarpArb.postMessage({ del }); }); };
+function skarpPlass() { const gl = tegner.getContext(), tex = gl.createTexture(), t = new THREE.Texture(), C = gl.TEXTURE_2D; tegner.state.bindTexture(C, tex); gl.texStorage2D(C, 1, gl.RGBA8, 2048, 2048);
+  for (const [k, v] of [['MIN_FILTER', 'LINEAR'], ['MAG_FILTER', 'LINEAR'], ['WRAP_S', 'CLAMP_TO_EDGE'], ['WRAP_T', 'CLAMP_TO_EDGE']]) gl.texParameteri(C, gl['TEXTURE_' + k], gl[v]); const e = tegner.properties.get(t); e.__webglTexture = tex; e.__webglInit = true; return t; }
+const skarpBlob = r => { if (SKARP.neste?.r !== r) SKARP.neste = { r, b: fetch(r.fil.replace('r_', 'h_').replace('.jpg', '.bin')).then(q => { if (!q.ok) throw new Error('skarp ' + q.status); return q.blob(); }) }; SKARP.neste.b.catch(() => { SKARP.neste = null; }); return SKARP.neste.b; };
 const SIDE = [(s, t) => [1, -t, -s], (s, t) => [-1, -t, s], (s, t) => [s, 1, t], (s, t) => [s, -1, -t], (s, t) => [s, -t, 1], (s, t) => [-s, -t, -1]];      // som i rundbilder/til_kube.py
-function slippSide(i) { const o = SKARP.flate.get(i); if (!o) return; SKARP.flate.delete(i); rundScene.remove(o); o.geometry.dispose(); o.material.uniforms.uT.value.dispose(); o.material.dispose(); }
+function slippSide(i) { const o = SKARP.flate.get(i); if (!o) return; SKARP.flate.delete(i); rundScene.remove(o); o.geometry.dispose(); o.material.dispose(); SKARP.ledig.push(o.material.uniforms.uT.value); }
 function slippSkarp() { if (!SKARP.r) return; SKARP.r = SKARP.del = null; for (const i of [...SKARP.flate.keys()]) slippSide(i); }
 function sider() {               // sidene i bildet nå, den som fyller mest først
   const n = new Map(), d = new THREE.Vector3(); for (const x of [-.9, -.45, 0, .45, .9]) for (const y of [-.9, -.45, 0, .45, .9]) { d.set(x, y, .5).unproject(kam).sub(kam.position); const a = [d.x, d.y, d.z], k = a.map(Math.abs), m = k.indexOf(Math.max(...k)), i = 2 * m + (a[m] < 0); n.set(i, (n.get(i) || 0) + 1); }
@@ -343,10 +353,13 @@ function sider() {               // sidene i bildet nå, den som fyller mest fø
 async function skjerp(r) {
   if (SKARP.r !== r) { slippSkarp(); SKARP.r = r; } if (SKARP.henter) return; const vil = sider(), i = vil.find(k => !SKARP.flate.has(k)); if (i === undefined) return;
   SKARP.henter = true; let im;
-  try { const del = SKARP.del || await biter(await (await fetch(r.fil.replace('r_', 'h_').replace('.jpg', '.bin'))).blob()); if (SKARP.r !== r) return; SKARP.del = del; im = await createImageBitmap(del[i]); if (SKARP.r !== r) return im.close();
+  try { const del = SKARP.del || await biter(await skarpBlob(r)); if (SKARP.r !== r) return; SKARP.del = del; im = await pakkSkarp(del[i]); if (SKARP.r !== r) return im.forEach(b => b.close());
     for (const k of [...SKARP.flate.keys()]) if (SKARP.flate.size >= 3 && !vil.includes(k)) slippSide(k);
     const g = new THREE.BufferGeometry(), P = [[-1, -1], [1, -1], [1, 1], [-1, 1]]; g.setAttribute('position', new THREE.Float32BufferAttribute(P.flatMap(q => SIDE[i](...q).map(v => v * 10)), 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(P.flatMap(([s, t]) => [(s + 1) / 2, (t + 1) / 2]), 2)); g.setIndex([0, 1, 2, 0, 2, 3]);
-    const T = new THREE.Texture(im); Object.assign(T, { colorSpace: THREE.NoColorSpace, flipY: false, generateMipmaps: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, needsUpdate: true, onUpdate: () => { im.close(); } });
+    const T = SKARP.ledig.pop() || skarpPlass(), gl = tegner.getContext(), tex = tegner.properties.get(T).__webglTexture;
+    for (let n = 0; n < 4; n++) await new Promise(ok => jobber.push(() => { tegner.state.bindTexture(gl.TEXTURE_2D, tex); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, n % 2 * 1024, (n >> 1) * 1024, gl.RGBA, gl.UNSIGNED_BYTE, im[n]); im[n].close(); ok(); }));
+    if (SKARP.r !== r) { SKARP.ledig.push(T); return; }
     const o = new THREE.Mesh(g, new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, side: THREE.DoubleSide, depthTest: false, depthWrite: false, transparent: true, uniforms: { uT: { value: T }, uA: { value: 0 } },
       vertexShader: 'out vec2 u; void main(){ u=uv; gl_Position=projectionMatrix*viewMatrix*vec4(position+cameraPosition,1.); }', fragmentShader: 'precision highp float; in vec2 u; uniform highp sampler2D uT; uniform float uA; out vec4 farge; void main(){ farge=vec4(texture(uT,u).rgb,uA); }' }));
     o.frustumCulled = false; o.renderOrder = 1; o.tid = performance.now(); rundScene.add(o); SKARP.flate.set(i, o); uren = Math.max(uren, 2);
@@ -372,7 +385,12 @@ function oppdaterRinger() {      // ringen man står i, og rundbilder som ikke k
 
 function velgRund(t) {
   if (!rund.length) return false; const k = kam.position; for (const r of rund) r.av = Math.hypot(r.p[0] - k.x, r.p[1] - k.y, 2 * (r.p[2] - k.z));
-  const n = [...rund].sort((a, b) => a.av - b.av); if (!henter) { const v = n.slice(0, BUD.inne).find(r => r.st === 0); if (v) hentRund(v); }
+  const n = [...rund].sort((a, b) => a.av - b.av);
+  // hvor man er om et øyeblikk: på stien, eller rett fram med spaken. De to nærmeste er alltid med, resten av plassene går til dem man er på vei til
+  const m0 = st.sti[Math.min(45, st.sti.length - 1)], fart = Math.hypot(spak.x, spak.y) > .2 || tast.has('f'), f = m0 ? [m0[0], m0[1], m0[2]] : fart ? [st.p[0] + 1.8 * Math.cos(st.gir), st.p[1] + 1.8 * Math.sin(st.gir), st.p[2]] : st.p;
+  const fram = r => Math.hypot(r.p[0] - f[0], r.p[1] - f[1], 2 * (gulvAv(r) - f[2])), vil = [...new Set([...n.slice(0, 2), ...[...rund].sort((a, b) => fram(a) - fram(b)).slice(0, BUD.inne)])].slice(0, BUD.inne);
+  for (const r of rund) r.vil = vil.includes(r); if (!henter) { const v = vil.find(r => r.st === 0); if (v) hentRund(v); }
+  if (SKARP.paa && st.sti.length && !st.glir) { const e = st.sti.at(-1), r = rund.reduce((a, b) => Math.hypot(b.p[0] - e[0], b.p[1] - e[1], 2 * (gulvAv(b) - e[2])) < Math.hypot(a.p[0] - e[0], a.p[1] - e[1], 2 * (gulvAv(a) - e[2])) ? b : a); if (Math.hypot(r.p[0] - e[0], r.p[1] - e[1]) < .5) skarpBlob(r).catch(() => {}); }
   const g = Math.min(5, n[BUD.bland] ? n[BUD.bland].av : 5); let ferdig = true, m = 0;       // vekta er null idet et annet blir nærmere
   U.uPw.value.set(0, 0, 0); U.uPk.value.set(0, 0, 0); U.uPn.value = 0;
   for (const r of n.slice(0, BUD.bland)) { if (r.st !== 2 || r.av >= g) continue; const f = Math.min(1, Math.max(0, (t - r.tid) / 500)); if (f < 1) ferdig = false;
@@ -393,6 +411,7 @@ function gaa(dx, dy) {       // ett steg, glir langs vegger, men kommer ikke næ
   return false;
 }
 function sti(til) {          // korteste vei i gangkartet
+  const naer = rund.find(r => r.st !== 3 && Math.hypot(r.p[0] - til[0], r.p[1] - til[1]) < .45 && Math.abs(gulvAv(r) - til[2]) < .1); if (naer) til = [naer.p[0], naer.p[1], til[2]];      // rett inn i rundbildet, så det er skarpt med en gang man er framme
   const nx = nav.nx, id = (k, h) => k * 1000 + h, s = naermest(...st.p), a = N.ved(s[0], s[1]), b = N.ved(til[0], til[1]);
   const S = id(a, Math.round(s[2] * 100)), M = id(b, Math.round((N.hoy(til[0], til[1], til[2]) ?? til[2]) * 100)), fra = new Map([[S, -1]]); let ko = [S];
   while (ko.length && !fra.has(M)) { const ny = []; for (const q of ko) { const k = Math.floor(q / 1000), h = q % 1000; for (const d of [1, -1, nx, -nx, nx + 1, nx - 1, -nx + 1, -nx - 1]) for (const g of nav.m.get(k + d) || []) if (Math.abs(g - h) < 29) { const w = id(k + d, g); if (!fra.has(w)) { fra.set(w, q); ny.push(w); } } } ko = ny; }
@@ -527,7 +546,7 @@ cv.addEventListener('webglcontextlost', e => {
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') location.reload(); });
 });
 
-let helt = false, forrige = 0, rolig = 0, sist = 0, snitt = 16, antall = 0, gaaSkala = Math.min(skala, MOBIL ? 1.3 : 1.5), gaaStart = gaaSkala, vent = 120, hevet = -1e9; BUD.full = skala; BUD.minst = Math.min(skala, .7);
+let helt = false, forrige = 0, rolig = 0, sist = 0, snitt = 16, antall = 0, gaaSkala = Math.min(skala, BUD.gaa ?? (MOBIL ? 1.3 : 1.5)), gaaStart = gaaSkala, vent = 600, hevet = -1e9; BUD.full = skala; BUD.minst = Math.min(skala, .7);
 function loop(t) {
   requestAnimationFrame(loop); const dt = Math.min(.05, (t - forrige) / 1000 || 0); forrige = t;
   stedNaa = ROM[st.rom][0]; tungNaa = jobber.length > 0 || !!henter || SKARP.henter;      // det som kan ta minnet: rundbilder på vei inn og jobber i køen
@@ -551,8 +570,8 @@ function loop(t) {
   if (st.snu != null) { let d = st.snu - st.gir; d = Math.atan2(Math.sin(d), Math.cos(d)); if (dra || st.sti.length || Math.abs(d) < .01) st.snu = null; else { st.gir += d * Math.min(1, 2.2 * dt); uren = 2; } }
   st.z += (st.p[2] - st.z) * Math.min(1, 11 * dt); if (Math.abs(st.p[2] - st.z) > .002) uren = 2;
   const r = romVed(st.p); if (r !== st.rom) settRom(r);
-  st.vant = st.lys.every((l, i) => Math.abs(l - st.naa[i]) < .02);      // øyet har vent seg til rommet
-  if (st.vant) st.naa = [...st.lys]; else { st.lys.forEach((l, i) => { st.naa[i] += (l - st.naa[i]) * Math.min(1, 1.8 * dt); }); uren = 2; }
+  st.vant = st.lys.every((l, i) => Math.abs(l - st.naa[i]) < .05);      // øyet har vent seg til rommet
+  if (st.vant) st.naa = [...st.lys]; else { st.lys.forEach((l, i) => { st.naa[i] += (l - st.naa[i]) * Math.min(1, 2.6 * dt); }); uren = 2; }
   for (let i = uren > 0 ? 1 : 3; i-- && jobber.length;) jobber.shift()();
   const ro = t - rolig > 250 && !dra && !jobber.length; if (ro && !helt) uren = Math.max(uren, 1);      // til slutt ett bilde i full kvalitet
   if (uren <= 0) { sist = 0; return; } uren--;
@@ -560,8 +579,8 @@ function loop(t) {
   const oy = N.oye(st.p[0], st.p[1], st.p[2]); if (Math.abs(oy - st.oy) > .002) { st.oy += (oy - st.oy) * Math.min(1, 5 * dt); uren = Math.max(uren, 1); }
   kam.position.set(st.p[0], st.p[1], st.z + st.oy); const cn = Math.cos(st.nikk); kam.lookAt(kam.position.x + Math.cos(st.gir) * cn, kam.position.y + Math.sin(st.gir) * cn, kam.position.z + Math.sin(st.nikk));
   const midt = velgRund(t); if (SKARP.r && !(midt && SKARP.r.av < .03)) slippSkarp();
-  if (midt && SKARP.paa && ro) skjerp(rund.reduce((a, b) => b.av < a.av ? b : a)); if (midt) visSkarp(t);
-  const hel = midt || ro && uren === 0, v = midt && SKARP.flate.size ? Math.max(BUD.full, Math.min(devicePixelRatio, SKARP.skala)) : hel ? BUD.full : gaaSkala; helt = hel; if (v !== skala) { skala = v; tegner.setPixelRatio(v); sist = 0; }
+  if (midt && SKARP.paa && !st.sti.length) skjerp(rund.reduce((a, b) => b.av < a.av ? b : a)); if (midt) visSkarp(t);
+  const hel = midt || ro && uren === 0, v = hel ? BUD.full : gaaSkala; helt = hel; if (v !== skala) { skala = v; tegner.setPixelRatio(v); sist = 0; }
   const fp = forhand.t && !midt && forhand.p, fv = fp && Math.hypot(kam.position.x - fp[0], kam.position.y - fp[1], kam.position.z - fp[2]) < .02;      // rundbildet fra lastingen, til det ekte er klart
   if (midt || fp && !fv) slippForhand();
   if (fv) { const u = U.uP0.value; U.uP0.value = forhand.t; tegner.render(rundScene, kam); U.uP0.value = u; uren = Math.max(uren, 1); }
@@ -569,7 +588,7 @@ function loop(t) {
   if (ring && !fv) { oppdaterRinger(); RING.uniforms.uMidt.value = midt ? 1 : 0; RING.depthTest = !midt; tegner.autoClear = false; tegner.render(ringer, kam); tegner.autoClear = true; }
   // går det tregt mens man beveger seg, tegnes det grovere til man står stille
   // gangoppløsningen går ned når bildene er trege, og opp igjen etter et par sekunder med jevne: et rykk av hopp og opplasting skal ikke gjøre resten av besøket uskarpt, men et nivå som faller rett igjen, prøves sjeldnere og sjeldnere
-  if (midt || skala !== gaaSkala) sist = 0; else { if (sist) { snitt += (Math.min(200, t - sist) - snitt) * .2; if (++antall > 8 && snitt > 23 && gaaSkala > BUD.minst) { gaaSkala = Math.max(BUD.minst, gaaSkala * .82); antall = 0; snitt = 16; if (t - hevet < 4000) vent = Math.min(7680, vent * 2); }
+  if (midt || skala !== gaaSkala) sist = 0; else { if (sist) { snitt += (Math.min(200, t - sist) - snitt) * .2; if (++antall > 20 && snitt > 23 && gaaSkala > BUD.minst) { gaaSkala = Math.max(BUD.minst, gaaSkala * .82); antall = 0; snitt = 16; if (t - hevet < 4000) vent = Math.min(7680, vent * 2); }
       else if (antall > vent && snitt < 18 && gaaSkala < gaaStart) { gaaSkala = Math.min(gaaStart, gaaSkala / .82); antall = 0; hevet = t; } } sist = t; }
 }
 self.__st = { rund, jobber, avstandVed, friSikt, syn, scene, lettScene, nav: () => nav, get skala() { return [skala, gaaSkala]; }, BUD, env, st, hopp, tegner, kam, U, sti, naermest, get uren() { return uren; }, tving() { uren = 2; }, SKARP };
